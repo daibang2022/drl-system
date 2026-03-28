@@ -1,0 +1,51 @@
+<?php
+// app/Http/Controllers/ReviewController.php  (Chi đoàn)
+namespace App\Http\Controllers;
+
+use App\Models\StudentSelfAssessment;
+use App\Models\SystemLog;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+
+class ReviewController extends Controller
+{
+    public function index($period)
+    {
+        $u = auth()->user();
+        $list = StudentSelfAssessment::with(['user','criteria'])
+            ->where('assessment_period_id',$period)
+            ->whereIn('status',['submitted','reviewed'])
+            ->whereHas('user', fn($q)=>$q->where('branch_id',$u->branch_id))
+            ->paginate(20);
+
+        return view('review.index', compact('list','period'));
+    }
+
+    public function review(Request $r, $period, $id)
+    {
+        $ass = StudentSelfAssessment::with('user')->where('assessment_period_id',$period)->findOrFail($id);
+        $this->authorize('review', $ass);
+
+        $data = $r->validate([
+            'chi_doan_score'=>'required|integer|min:0',
+            'note'=>'nullable|string',
+            'decision'=>'required|in:reviewed,rejected'
+        ]);
+
+        $ass->update([
+            'chi_doan_score'=>$data['chi_doan_score'],
+            'review_note'=>$data['note'] ?? null,
+            'reviewed_by'=>auth()->id(),
+            'reviewed_at'=>now(),
+            'status'=>$data['decision'],
+        ]);
+
+        SystemLog::create([
+            'user_id'=>auth()->id(),'action'=>'review','module'=>'self_assessment',
+            'description'=>"Chi đoàn xét duyệt id={$ass->id}",'ip_address'=>$r->ip(),
+            'user_agent'=>$r->userAgent(),'status'=>'success','created_at'=>now()
+        ]);
+
+        return back()->with('ok','Đã xét duyệt');
+    }
+}

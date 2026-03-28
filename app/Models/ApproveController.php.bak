@@ -1,0 +1,45 @@
+<?php
+// app/Http/Controllers/ApproveController.php
+namespace App\Http\Controllers;
+
+use App\Models\StudentSelfAssessment;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+
+class ApproveController extends Controller
+{
+    public function approve(Request $request, $period, $assessmentId)
+    {
+        $assessment = StudentSelfAssessment::where('assessment_period_id', $period)
+            ->findOrFail($assessmentId);
+
+        Gate::authorize('approve-dept', $assessment->user->department_id); // Liên chi duyệt
+
+        $data = $request->validate([
+            'decision' => 'required|in:approved,rejected',
+            'note' => 'nullable|string',
+            'score' => 'nullable|integer|min:0',
+        ]);
+
+        $assessment->update([
+            'approved_by' => auth()->id(),
+            'approved_at' => now(),
+            'approve_note' => $data['note'] ?? null,
+            'doan_truong_score' => $data['score'] ?? $assessment->chi_doan_score,
+            'status' => $data['decision'],
+        ]);
+
+        // Log thông tin
+        SystemLog::create([
+            'user_id' => auth()->id(),
+            'action' => 'approve',
+            'module' => 'assessment',
+            'description' => 'Liên chi đã duyệt đánh giá',
+            'status' => 'success',
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+        ]);
+
+        return redirect()->route('approve.index', $period)->with('success', 'Đã duyệt Liên chi đoàn');
+    }
+}

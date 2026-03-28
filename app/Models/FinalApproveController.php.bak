@@ -1,0 +1,45 @@
+<?php
+// app/Http/Controllers/FinalApproveController.php
+namespace App\Http\Controllers;
+
+use App\Models\StudentSelfAssessment;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+
+class FinalApproveController extends Controller
+{
+    public function finalize(Request $request, $period, $assessmentId)
+    {
+        $assessment = StudentSelfAssessment::where('assessment_period_id', $period)
+            ->findOrFail($assessmentId);
+
+        Gate::authorize('is-doan-truong');  // Đoàn trường duyệt cuối
+
+        $data = $request->validate([
+            'decision' => 'required|in:final,rejected',
+            'note' => 'nullable|string',
+            'score' => 'nullable|integer|min:0',
+        ]);
+
+        $assessment->update([
+            'final_approved_by' => auth()->id(),
+            'final_approved_at' => now(),
+            'final_note' => $data['note'] ?? null,
+            'doan_truong_score' => $data['score'] ?? $assessment->doan_truong_score,
+            'status' => $data['decision'],
+        ]);
+
+        // Log thông tin
+        SystemLog::create([
+            'user_id' => auth()->id(),
+            'action' => 'finalize',
+            'module' => 'assessment',
+            'description' => 'Đoàn trường đã duyệt đánh giá cuối',
+            'status' => 'success',
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+        ]);
+
+        return redirect()->route('finalapprove.index', $period)->with('success', 'Đã duyệt Đoàn trường');
+    }
+}
